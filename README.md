@@ -187,7 +187,9 @@ The application generates a fresh `X-Request-ID` for each response it handles, r
 uv run python -m pytest -v
 ```
 
-Tests cover health, schemas, input validation, prediction behaviour, invalid model probabilities, and model-loading failures. GitHub Actions runs the suite on pushes and pull requests targeting `main`. These API tests do not establish model quality or real-world fraud prevention.
+Pytest discovers tests only under `tests/` by default, even when `data/` contains a nested checkout. Tests cover health, schemas, input validation, prediction behaviour, invalid model probabilities, and model-loading failures. GitHub Actions runs the suite on pushes and pull requests targeting `main`. These API tests do not establish model quality or real-world fraud prevention.
+
+The locked test environment currently reports a Starlette TestClient deprecation warning when it falls back to `httpx`. The offline training tests also report SciPy's `Unknown solver options: iprint` warning because the pinned scikit-learn L-BFGS implementation passes that option. The warnings remain visible, and the dependency lockfile is unchanged.
 
 ## Docker
 
@@ -196,7 +198,7 @@ docker build -t fraud-detection-api .
 docker run --rm -p 8000:8000 -e FRAUD_THRESHOLD=0.5 fraud-detection-api
 ```
 
-The image packages the API and model. Load serialized artifacts only from trusted sources.
+The image packages the API and model. At startup the loader checks the model bytes against the approved SHA-256 digest in `app/ml/model_loader.py` before deserializing the verified bytes. A missing artifact or digest mismatch prevents startup. Load serialized artifacts only from trusted sources.
 
 ## Deployment
 
