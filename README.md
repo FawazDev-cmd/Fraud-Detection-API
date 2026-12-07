@@ -31,17 +31,81 @@ Python 3.13 · FastAPI · Pydantic · scikit-learn · pandas · Joblib · uv · 
 
 ## Model evaluation and evidence
 
-The previously recorded offline evaluation describes a source dataset of 284,807 transactions, including 492 fraud cases, and reports:
+The recovered `fraud_detection_model.ipynb` records an offline evaluation on a source dataset of 284,807 transactions, including 492 fraud cases. These results came from its first fit:
 
-| Metric | Previously reported result |
+| Metric | Historical random test result |
 | --- | --- |
 | ROC-AUC | 0.972 |
 | Average precision | 0.719 |
-| Fraud recall | Approximately 91% |
+| Fraud precision | 6.10% |
+| Fraud recall | 91.84% |
+| Fraud F1 | 0.114 |
+| Confusion counts | TN 55,478 · FP 1,386 · FN 8 · TP 90 |
 
-These are historical reported results, not a fresh evaluation or live-service measurements. The repository contains the inference artifact and API but no training script, evaluation dataset, or reproducible evaluation report establishing the split, random seed, preprocessing fit boundary, and recall threshold. Treat the numbers as provisional until that evidence is published. The source dataset size does not establish the size of the training partition.
+The historical split used `train_test_split(test_size=0.2, random_state=42, stratify=y)`. The notebook fitted median imputation, standard scaling, and class-weighted logistic regression together on the 227,845 training rows and scored the 56,962-row test partition with `pipeline.predict()` at the default operating point. It also plotted the precision–recall curve and computed average precision and ROC-AUC from the test scores. The random train and test partitions span nearly the full time window, and 293 exact full-feature groups cross that boundary. See notebook cells 12–24, counted from the first cell.
 
-Recall must be interpreted alongside precision, false positives, and the decision threshold. The API defaults to `0.5`; the threshold used for the reported recall is not documented. A probability estimate does not by itself establish calibration.
+The notebook then split that training set again with the same seed and stratification. It refitted on 182,276 rows (315 frauds) and swept thresholds from `0.1` to `0.9` on 45,569 validation rows (79 frauds). At `0.5`, validation precision was `0.060` and recall was `0.886`. The notebook records no threshold selection rule or test evaluation of the refit before export. The shipped artifact's fitted preprocessing statistics match the smaller training subset within floating-point tolerance. The historical test scores belong to the first fit, while the API uses the exported refit and a separately configured threshold that defaults to `0.5`. See notebook cells 25–28.
+
+### Reproduce a chronological dataset split
+
+Place the recovered `creditcard.csv` at `data/raw/creditcard.csv`. The preparation script checks its SHA-256 (`76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89`) before parsing. It then checks the 31 expected columns, 284,807 rows, finite numeric values, binary labels, and exact class counts (284,315 legitimate and 492 fraud).
+
+From the repository root, run the following to reproduce the approved 60/20/20 benchmark. Both percentages are explicit inputs and the test partition receives the remainder.
+
+```sh
+uv sync --locked
+uv run --locked python -m scripts.prepare_dataset --train-percent 60 --validation-percent 20 --output data/splits
+```
+
+The script sorts by `Time` and preserves CSV order among equal timestamps. It calculates each cut by rounding the cumulative target row count down. If a cut lands inside a tied timestamp, the whole timestamp goes into the earlier partition. The workflow requires both classes in every partition and verifies that each source row appears exactly once.
+
+The output directory contains `train.csv`, `validation.csv`, and `test.csv` with zero-based source row IDs, excluding the CSV header. Use these IDs as positional indices into the original CSV. `manifest.json` records the input checksum, boundary timestamps, sorted row ranges, row and class counts, duplicate checks, tool versions, and membership file checksums. To verify a rerun, use a new output directory under `data/` and compare the membership checksums and split metadata. Git and Docker ignore `data/`.
+
+| Partition | Inclusive `Time` range | Rows | Fraud |
+| --- | ---: | ---: | ---: |
+| Train | 0–120396 | 170,888 | 360 |
+| Validation | 120397–145247 | 56,957 | 57 |
+| Test | 145248–172792 | 56,962 | 75 |
+
+The time-ordered split keeps later rows out of training and preserves each partition's observed prevalence. With 57 validation positives and 75 test positives, one additional missed fraud changes recall by about 1.75 and 1.33 percentage points, respectively. An 80/10/10 chronological split left 22 test positives. The two-day window limits what either split can establish about future performance.
+
+#### Duplicate review
+
+All 1,224 cross-partition groups of matching `V1`–`V28` and `Amount` agree on `Class=0`. The 3,967 matching rows have the following distribution. Each group is counted only in its exact partition combination.
+
+| Partitions represented | Groups | Train rows | Validation rows | Test rows |
+| --- | ---: | ---: | ---: | ---: |
+| Train and validation | 157 | 177 | 214 | 0 |
+| Train and test | 195 | 290 | 0 | 253 |
+| Validation and test | 755 | 0 | 1,052 | 1,074 |
+| All three | 117 | 165 | 347 | 395 |
+| Total | 1,224 | 632 | 1,613 | 1,722 |
+
+Across partitions, each match requires excluding `Time`. Within the matching groups, one pair also shares `Time` within a single partition. Across the whole dataset there are 773 repeated full-feature groups covering 1,854 rows, all confined to single partitions. The CSV has no transaction or cardholder identifier to establish whether equal features describe the same event or account. It also lacks the raw inputs needed to verify the fit scope of the published PCA features.
+
+#### Recommended evaluation protocol
+
+1. Freeze the 60/20/20 membership and retain all rows for the primary benchmark. Keep chronology and timestamp groups intact.
+2. In Phase 2, fit preprocessing and the model from scratch on the training partition only, with `Class` excluded from the inputs. Use validation alone to choose the threshold under a decision rule agreed in advance. Freeze the fitted pipeline and threshold before scoring test.
+3. Evaluate once on the full test partition. Report a predeclared sensitivity result on test rows whose `V1`–`V28` and `Amount` combination was absent from train and validation, using the same model and threshold. This subset has 55,240 rows and all 75 test frauds. Publish both results with their support, and keep the sensitivity result out of model and threshold selection.
+
+The chronological test partition is held out from the new benchmark's fitting and selection. It shares 45,686 rows, including 63 frauds, with the notebook's first training partition. It therefore provides an internal benchmark on the recovered dataset. An independent evaluation would require a new dataset or later observation window.
+
+### Reproduce the offline logistic regression benchmark
+
+After preparing `data/splits` above, run the following from the repository root. Use a fresh output directory under `data/` for each run. `--split` also accepts an existing Phase 1 directory with the approved membership files.
+
+```sh
+uv run --locked python -m scripts.train_evaluate --split data/splits --output data/benchmark
+```
+
+The workflow verifies the raw CSV and all three approved membership hashes, then fits median imputation, standard scaling, and class-weighted logistic regression with `lbfgs`, seed 42, and one numerical thread using train only. The artifacts in `data/benchmark` belong to this offline experiment. The API continues to load `artifacts/fraud_pipeline.joblib` and uses its separate threshold configuration.
+
+The threshold selection scans distinct validation scores in descending order. A row alerts when its score is greater than or equal to the cutoff, so equal scores always alert together. It permits at most `floor(validation rows / 100)` alerts, an illustrative capacity of 1%. It selects the feasible cutoff with the most true positives (equivalently the highest recall), then the fewest alerts. The cutoff is the highest candidate score for that alert set. If no feasible cutoff detects a fraud, the policy selects zero alerts and records a `null` threshold. The 1% limit applies to validation. The observed test alert rate can differ.
+
+The workflow saves `benchmark_pipeline.joblib` and `threshold_selection.json` before scoring test. It computes one test score vector and reuses it for the default cutoff, the selected cutoff, and the unseen-feature sensitivity subset. `evaluation.json` contains metrics and confusion counts. `evaluation.md` summarizes the results. `precision_recall.csv` contains the exact test and sensitivity curve coordinates, with a blank threshold at the terminal point. The prevalence baseline assigns every transaction the training fraud prevalence as its score. The manifest records the Git revision, code and lockfile hashes, software versions, model settings, dataset and membership hashes, and output hashes. Compare the model, selection, evaluation and curve hashes to verify repeatability in the same environment. Across numerical libraries or platforms, compare scores and metrics within a stated tolerance and verify whether any decisions differ.
+
+The [approved reference metadata](docs/phase2-reference.json) records the dataset, split, cutoff, and output hashes from the independently verified run. The evaluation Markdown hash is expected to change with disclosure text. The run manifest also changes when the Git revision or source hashes change. Git line-ending conversion can change the preparation script hash in the Phase 1 manifest while leaving the three membership file hashes identical.
 
 ## Local setup
 
@@ -127,8 +191,6 @@ The project was previously deployed on Render. The address in earlier documentat
 
 ## Limitations and next work
 
-- Publish the training/evaluation workflow and dependency versions used to serialize the model.
-- Document leakage prevention, split strategy, precision-recall results, and threshold selection.
 - Validate threshold configuration at startup and add structured operational logging.
 - Measure latency and failure behaviour under a stated workload.
 - Evaluate calibration and distribution shift before considering real-world use.
