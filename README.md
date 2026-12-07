@@ -2,7 +2,7 @@
 
 A scikit-learn logistic regression pipeline served through FastAPI. Submit 30 transaction features to receive an estimated fraud probability, a threshold-based classification, and the threshold used.
 
-This portfolio project demonstrates startup model loading, strict input validation, probability checks, automated tests, Docker packaging, and CI. It is not a validated financial decision system.
+This portfolio project demonstrates startup model loading, input validation, probability checks, automated tests, Docker packaging, and CI. It is not a validated financial decision system.
 
 ## Features
 
@@ -115,7 +115,7 @@ Requirements: Python 3.13, uv, and Git.
 git clone https://github.com/FawazDev-cmd/Fraud-Detection-API.git
 cd Fraud-Detection-API
 uv sync --locked
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --no-access-log
 ```
 
 Open [interactive API documentation](http://127.0.0.1:8000/docs).
@@ -166,7 +166,20 @@ The all-zero transaction demonstrates the contract, not realistic fraud evidence
 | `is_fraud` | Whether the estimate meets or exceeds the threshold |
 | `threshold` | Configured decision threshold |
 
-Invalid request payloads return HTTP 422. Unexpected prediction failures return HTTP 500.
+Use `Content-Type: application/json` or an `application/*+json` media type. Parameters such as `charset=utf-8` are supported. Numeric strings and booleans still follow the existing numeric coercion rules.
+
+| HTTP status | Error code | Meaning |
+| --- | --- | --- |
+| `400` | `invalid_json` | Malformed JSON syntax or invalid JSON encoding |
+| `415` | `unsupported_media_type` | A nonempty body has an unsupported or missing media type |
+| `422` | `invalid_transaction` | Missing body, invalid feature values, or nonfinite numbers including `1e309` |
+| `422` | `numeric_overflow` | Finite inputs overflow the fitted model's scaling step |
+| `500` | `internal_error` | Unexpected inference or application failure |
+| `503` | `model_unavailable` | Prediction requested while the model is unready |
+
+Prediction errors contain an `error` object with a stable `code`, a safe `message`, and `request_id`. Schema errors can also include `fields`, a list of safe locations such as `[["body", "V1"]]`. The response omits submitted values and internal diagnostic details. `/health` retains its existing readiness body.
+
+The application generates a fresh `X-Request-ID` for each response it handles, regardless of any client-supplied identifier. Use that ID to match an error response to the JSON request log. Request logs carry the HTTP method, route template, status, latency, and a bounded error category. The `route` field may be `null` when a route template is unavailable, including for built-in routes such as `/docs`. Startup and shutdown emit separate JSON events. Application logs omit query strings, transaction bodies, scores, credentials, and raw exception messages. The documented Uvicorn command and container disable default access logs so query strings stay out of those logs as well.
 
 ## Tests and CI
 
@@ -191,7 +204,6 @@ The project was previously deployed on Render. The address in earlier documentat
 
 ## Limitations and next work
 
-- Add structured operational logging.
 - Measure latency and failure behaviour under a stated workload.
 - Evaluate calibration and distribution shift before considering real-world use.
 

@@ -11,6 +11,7 @@ from sklearn.linear_model import LogisticRegression
 
 from app.api.schemas import FEATURES
 from app.main import app
+from app.ml.model_loader import load_model
 
 
 class ColdFallbackEstimator(BaseEstimator):
@@ -26,6 +27,14 @@ class ColdFallbackEstimator(BaseEstimator):
 
     def predict_proba(self, X):
         return [[0.2, 0.8]]
+
+
+def assert_model_startup_fails(error, message=None):
+    with pytest.raises(error, match=message):
+        load_model()
+    with pytest.raises(RuntimeError, match=r"Application startup failed \(model_load\)"), TestClient(app):
+        pytest.fail("Startup succeeded with an unusable artifact")
+    assert TestClient(app).get("/health").status_code == 503
 
 
 @pytest.mark.parametrize(("case", "error", "message"), [
@@ -44,9 +53,7 @@ def test_unusable_artifact_prevents_startup(tmp_path, monkeypatch, case, error, 
         joblib.dump(LogisticRegression(), path)
 
     monkeypatch.setattr("app.ml.model_loader.MODEL_PATH", path)
-    with pytest.raises(error, match=message), TestClient(app):
-        pytest.fail("Startup succeeded with an unusable artifact")
-    assert TestClient(app).get("/health").status_code == 503
+    assert_model_startup_fails(error, message)
 
 
 def test_unfitted_artifact_with_fallback_probabilities_prevents_startup(tmp_path, monkeypatch):
@@ -54,9 +61,7 @@ def test_unfitted_artifact_with_fallback_probabilities_prevents_startup(tmp_path
     joblib.dump(ColdFallbackEstimator(), path)
     monkeypatch.setattr("app.ml.model_loader.MODEL_PATH", path)
 
-    with pytest.raises(NotFittedError, match="ColdFallbackEstimator"), TestClient(app):
-        pytest.fail("Startup succeeded with an unfitted estimator returning fallback probabilities")
-    assert TestClient(app).get("/health").status_code == 503
+    assert_model_startup_fails(NotFittedError, "ColdFallbackEstimator")
 
 
 @pytest.mark.parametrize(("overrides", "message"), [
@@ -73,9 +78,7 @@ def test_incompatible_contract_prevents_startup(monkeypatch, fitted_estimator, o
         monkeypatch.setattr(fitted_estimator, attribute, value)
 
     with patch("app.ml.model_loader.joblib.load", return_value=fitted_estimator):
-        with pytest.raises(ValueError, match=message), TestClient(app):
-            pytest.fail("Startup succeeded with an incompatible model contract")
-    assert TestClient(app).get("/health").status_code == 503
+        assert_model_startup_fails(ValueError, message)
 
 
 def test_incompatible_sklearn_version_warning_prevents_startup():
@@ -87,6 +90,4 @@ def test_incompatible_sklearn_version_warning_prevents_startup():
         ))
 
     with patch("app.ml.model_loader.joblib.load", side_effect=load_with_warning):
-        with pytest.raises(InconsistentVersionWarning), TestClient(app):
-            pytest.fail("Startup succeeded after a model version warning")
-    assert TestClient(app).get("/health").status_code == 503
+        assert_model_startup_fails(InconsistentVersionWarning)
