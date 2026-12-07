@@ -9,4 +9,5 @@ pycache/
 .git/
 .github/
 tests/
+data/
 .ipynb_checkpoints/

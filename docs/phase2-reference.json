@@ -1,0 +1,66 @@
+{
+  "base_git_head": "6e096c2df53cb9e7f5e1cc0f43833be7b8777db6",
+  "dataset": {
+    "file": "creditcard.csv",
+    "rows": 284807,
+    "sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89"
+  },
+  "description": "Approved Phase 2 reference measured before the report disclosure update.",
+  "environment": {
+    "joblib": "1.6.0",
+    "machine": "AMD64",
+    "numpy": "2.5.4",
+    "pandas": "3.0.6",
+    "python": "3.13.13",
+    "scikit-learn": "1.6.1",
+    "scipy": "1.18.1",
+    "system": "Windows",
+    "threadpoolctl": "3.7.0"
+  },
+  "expected_output_hash_changes": [
+    "evaluation.md",
+    "manifest.json"
+  ],
+  "reference_manifest_sha256": "995d31749c28b114c277f71778713bd12c52d7c5f11a6c8cece2554e68cc7416",
+  "reference_outputs_sha256": {
+    "benchmark_pipeline.joblib": "4e8f25373297714656a3157b75c4f66e5aafd7eeca89796be3240f0ff9be982d",
+    "evaluation.json": "f49c6648387e23708cab416c3280d8f9ce7951d2989fde410aa437a130d8de13",
+    "evaluation.md": "6b676d00045786a4231ac8574680cf21c824605db676bf5d2f76336aabc5870a",
+    "precision_recall.csv": "905e9b64591d5f10a99ec3bae71019e50cca751efdb8d75d6864db885d8cb45e",
+    "threshold_selection.json": "162a687bf65b4a7092c2af36f46fb4dceab27c50d4ef633354122a48b44ddf4e"
+  },
+  "reference_source_sha256": {
+    "pyproject.toml": "44bd90b8b7220ab6fc12e220dd27890ca18ce4f9a31385efad6d1ed036ad365a",
+    "scripts/prepare_dataset.py": "2ea99e4abac39572e6458a21c970ebe85ca12c30a3b443eedbcde4bbfb78f3b3",
+    "scripts/train_evaluate.py": "7b29903e4ba3ef3d4ec0b6977431a01bea6fa4df7da05750d8105c1f5e92301a",
+    "uv.lock": "b8e521e670806dfbc933968b1d9be790f7841826b0a1efd272210d3a372f15d4"
+  },
+  "selection": {
+    "maximum_alerts": 569,
+    "threshold": 0.882496106864684,
+    "validation_alert_count": 328
+  },
+  "split": {
+    "membership": {
+      "test": {
+        "file": "test.csv",
+        "fraud": 75,
+        "rows": 56962,
+        "sha256": "801e796f424769a12ee48fc094d588c6544f53f43acbfd29ac28a2d7d7171289"
+      },
+      "train": {
+        "file": "train.csv",
+        "fraud": 360,
+        "rows": 170888,
+        "sha256": "fff4dfb03746ce03ee0b36a53467eb06d25932c74c834742710e0d50c700c57b"
+      },
+      "validation": {
+        "file": "validation.csv",
+        "fraud": 57,
+        "rows": 56957,
+        "sha256": "fc67b68b0a0f96a52e168fc0504b7cc6e32a9f5df962f4297053cbe86dc9d27c"
+      }
+    },
+    "phase1_manifest_sha256": "4d02ba2eeaa0c053ce0070524eca8af6641969e7b2daea818fbf18ac104452c5"
+  }
+}
