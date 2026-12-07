@@ -30,13 +30,33 @@ def test_shipped_artifact_prediction_parity(monkeypatch, transaction, expected_p
         "threshold": 0.5,
     }
 
-def test_prediction_failure_returns_500():
+@pytest.mark.parametrize("failure", [RuntimeError, FloatingPointError])
+def test_prediction_failure_returns_500(failure):
     transaction = {feature: 0.0 for feature in FEATURES}
-    with patch("app.api.routes.predict_transaction", side_effect=RuntimeError("Internal model error")):
-        with TestClient(app, raise_server_exceptions= False) as client:
+    with TestClient(app) as client:
+        with patch.object(app.state.model, "predict_proba", side_effect=failure("Synthetic internal error")):
             response = client.post("/predict", json=transaction)
-            assert response.status_code == 500
-            assert "Internal model error" not in response.text
+
+    assert response.status_code == 500
+    assert response.json() == {"error": {
+        "code": "internal_error",
+        "message": "An internal error occurred.",
+        "request_id": response.headers["X-Request-ID"],
+    }}
+    assert "Synthetic internal error" not in response.text
+
+
+@pytest.mark.parametrize("failure", [ValueError, FloatingPointError])
+def test_unrelated_backend_failure_on_extreme_input_remains_500(failure):
+    transaction = {**dict.fromkeys(FEATURES, 0.0), "V28": 1e308}
+    with TestClient(app) as client:
+        with patch.object(app.state.model, "predict_proba", side_effect=failure("Synthetic backend failure")):
+            response = client.post("/predict", json=transaction)
+
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    assert "Synthetic backend failure" not in response.text
+
 
 def test_invalid_probability_is_rejected():
     transaction = {feature: 0.0 for feature in FEATURES}

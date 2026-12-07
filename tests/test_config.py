@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.schemas import FEATURES
+from app.core.config import load_fraud_threshold
 from app.main import app
 
 
@@ -32,8 +33,10 @@ def test_startup_threshold_reaches_prediction(monkeypatch, setting, threshold, i
 def test_invalid_threshold_prevents_startup(monkeypatch, setting):
     monkeypatch.setenv("FRAUD_THRESHOLD", setting)
 
+    with pytest.raises(ValueError, match="FRAUD_THRESHOLD must be a finite number"):
+        load_fraud_threshold()
     with patch("app.main.load_model") as load_model:
-        with pytest.raises(ValueError, match="FRAUD_THRESHOLD must be a finite number"), TestClient(app):
+        with pytest.raises(RuntimeError, match=r"Application startup failed \(configuration\)"), TestClient(app):
             pytest.fail("Startup succeeded with an invalid threshold")
         load_model.assert_not_called()
 
