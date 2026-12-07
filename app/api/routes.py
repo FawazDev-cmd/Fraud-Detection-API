@@ -8,5 +8,4 @@ router = APIRouter()
 @router.post("/predict", response_model=PredictionResponse)
 def predict(payload: TransactionRequest, request: Request):
     features = [getattr(payload, name) for name in FEATURES]
-    model= request.app.state.model
-    return predict_transaction(model, features)
+    return predict_transaction(request.app.state.model, features, request.app.state.fraud_threshold)

@@ -1,28 +1,34 @@
-import pytest
+from unittest.mock import Mock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.schemas import FEATURES
 from app.main import app
-from unittest.mock import Mock, patch
-
 from app.services.prediction_service import predict_transaction
 
-def test_predict_transaction():
-    transaction = {feature: 0.0 for feature in FEATURES}
+
+@pytest.mark.parametrize(("transaction", "expected_probability"), [
+    (dict.fromkeys(FEATURES, 0.0), 0.015188991881560884),
+    ({
+        "Time": 3600.0,
+        **{f"V{i}": (-1.0) ** i * i / 10 for i in range(1, 29)},
+        "Amount": 42.75,
+    }, 0.0002426897261109476),
+])
+def test_shipped_artifact_prediction_parity(monkeypatch, transaction, expected_probability):
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.delenv("FRAUD_THRESHOLD", raising=False)
 
     with TestClient(app) as client:
         response = client.post("/predict", json=transaction)
-        assert response.status_code == 200
-        result = response.json()
 
-        assert "fraud_probability" in result
-        assert "is_fraud" in result
-        assert "threshold" in result
-
-        assert 0 <= result["fraud_probability"] <= 1
-        assert isinstance(result["is_fraud"], bool)
-        assert 0 <= result["threshold"] <= 1
+    assert response.status_code == 200
+    assert response.json() == {
+        "fraud_probability": pytest.approx(expected_probability, abs=1e-12),
+        "is_fraud": False,
+        "threshold": 0.5,
+    }
 
 def test_prediction_failure_returns_500():
     transaction = {feature: 0.0 for feature in FEATURES}
@@ -34,27 +40,39 @@ def test_prediction_failure_returns_500():
 
 def test_invalid_probability_is_rejected():
     transaction = {feature: 0.0 for feature in FEATURES}
-    mock_model = Mock()
-
+    mock_model = Mock(classes_=[0, 1])
     mock_model.predict_proba.return_value = [[0.9, 1.5]]
 
-    with patch("app.api.routes.predict_transaction") as mock_predict:
-        mock_predict.side_effect = ValueError("Invalid probability")
-
-        with TestClient(app, raise_server_exceptions=False) as client:
+    with TestClient(app, raise_server_exceptions=False) as client:
+        with patch.object(app.state, "model", mock_model):
             response = client.post("/predict", json=transaction)
     assert response.status_code == 500
 
-@pytest.mark.parametrize("probability", [1.5, -0.1, float("nan"), float("inf"), float("-inf")])
-def test_invalid_probability_raises_error(probability):
-    mock_model = Mock()
 
-    mock_model.predict_proba.return_value = [[1 - probability, probability]]
+@pytest.mark.parametrize("probabilities", [
+    [[0.5, 1.5]], [[-0.1, 0.9]], [[0.5, float("nan")]],
+    [[0.5, float("inf")]], [[float("-inf"), 0.5]], [[0.5, 0.4]],
+    [[0.5]], [[0.5, 0.5], [0.5, 0.5]], [0.5, 0.5], [["0.5", "0.5"]],
+])
+def test_invalid_probability_output_raises_error(probabilities):
+    mock_model = Mock(classes_=[0, 1])
+    mock_model.predict_proba.return_value = probabilities
 
     features = [0.0] * len(FEATURES)
 
-    with pytest.raises(ValueError, match="invalid probability"):
-        predict_transaction(mock_model, features)
+    with pytest.raises(ValueError, match="invalid probability output"):
+        predict_transaction(mock_model, features, 0.5)
+
+
+def test_reversed_class_order_is_accepted_and_uses_class_one(monkeypatch, fitted_estimator):
+    monkeypatch.setattr(fitted_estimator, "classes_", [1, 0])
+    monkeypatch.setattr(fitted_estimator, "predict_proba", lambda X: [[0.8, 0.2]])
+
+    with patch("app.ml.model_loader.joblib.load", return_value=fitted_estimator), TestClient(app) as client:
+        response = client.post("/predict", json=dict.fromkeys(FEATURES, 0.0))
+
+    assert response.status_code == 200
+    assert response.json() == {"fraud_probability": 0.8, "is_fraud": True, "threshold": 0.5}
 
 @pytest.mark.parametrize(
     ("probability", "expected"),
@@ -65,14 +83,14 @@ def test_invalid_probability_raises_error(probability):
     ],
 )
 def test_fraud_classification_uses_threshold(probability, expected):
-    mock_model = Mock()
+    mock_model = Mock(classes_=[0, 1])
     mock_model.predict_proba.return_value = [
         [1 - probability, probability]
     ]
 
     features = [0.0] * len(FEATURES)
 
-    result = predict_transaction(mock_model, features)
+    result = predict_transaction(mock_model, features, 0.5)
 
     assert result["is_fraud"] is expected
     assert result["fraud_probability"] == probability

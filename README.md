@@ -126,13 +126,13 @@ Optionally create a local `.env` file:
 FRAUD_THRESHOLD=0.5
 ```
 
-Use a finite value between 0 and 1. Changing it alters the classification trade-off; it does not retrain the model. The current configuration parses a float but does not enforce those bounds, so operators must validate the setting before startup.
+Set a finite value from 0 through 1, inclusive. The application reads and validates it at startup. The cutoff controls classification without retraining the model.
 
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/health` | Process health and model-loading status |
+| GET | `/health` | Model readiness (`200` ready, `503` unready) |
 | POST | `/predict` | Fraud probability and classification |
 | GET | `/docs` | Interactive Swagger documentation |
 | GET | `/openapi.json` | OpenAPI schema |
@@ -191,7 +191,7 @@ The project was previously deployed on Render. The address in earlier documentat
 
 ## Limitations and next work
 
-- Validate threshold configuration at startup and add structured operational logging.
+- Add structured operational logging.
 - Measure latency and failure behaviour under a stated workload.
 - Evaluate calibration and distribution shift before considering real-world use.
 
